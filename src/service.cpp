@@ -391,34 +391,40 @@ bool Service::enable()
         const QString initialMaskState = getUnitFileState(name, userService);
         const bool wasRuntimeMasked = initialMaskState == QLatin1String("masked-runtime");
         const bool wasMasked = wasRuntimeMasked || initialMaskState == QLatin1String("masked");
+        const auto changeMask = [&](const QString &action) {
+            QStringList args {"systemctl", action};
+            if (wasRuntimeMasked) {
+                args.append("--runtime");
+            }
+            if (userService) {
+                args.insert(1, "--user");
+                args.append("--");
+            }
+            args.append(name);
+            return userService ? cmd.run(args) : cmd.runAsRoot(args);
+        };
+
+        bool canEnable = true;
         if (wasMasked) {
-            (userService ? cmd.run({"systemctl", "--user", "unmask", "--", name}) : cmd.runAsRoot({"systemctl", "unmask", name}));
+            changeMask("unmask");
             if (cmd.elevationUnavailable()) {
                 return false;
             }
+            // An unmask can succeed without removing the effective mask.
+            const QString state = getUnitFileState(name, userService);
+            if (state == initialMaskState) {
+                return false;
+            }
+            canEnable = !state.isEmpty() && state != "masked" && state != "masked-runtime";
         }
 
-        (userService ? cmd.run({"systemctl", "--user", "enable", "--", name}) : Cmd().runAsRoot({"systemctl", "enable", name}));
+        if (canEnable) {
+            (userService ? cmd.run({"systemctl", "--user", "enable", "--", name}) : Cmd().runAsRoot({"systemctl", "enable", name}));
+        }
 
-        // Base the rollback decision on the verified unit-file state, not the enable
-        // command's raw exit code: systemctl can exit 0 without the unit ending up
-        // "enabled" (or the reverse), so trust reality over the return code.
-        if (wasMasked && !isEnabled(name, userService)) {
-            // Restore the previous masked state rather than leaving the unit unmasked
-            // while still reporting that nothing was applied. Verify the rollback itself
-            // actually landed -- it can fail too (e.g. a cancelled auth prompt).
-            QStringList maskUserCmd {"systemctl", "--user", "mask"};
-            if (wasRuntimeMasked) {
-                maskUserCmd.append("--runtime");
-            }
-            maskUserCmd.append({"--", name});
-            const bool remaskOk = (userService
-                                        ? cmd.run(maskUserCmd)
-                                        : Cmd().runAsRoot(wasRuntimeMasked
-                                                               ? QStringList{"systemctl", "mask", "--runtime", name}
-                                                               : QStringList{"systemctl", "mask", name}));
-            const QString expectedMaskState = wasRuntimeMasked ? QLatin1String("masked-runtime") : QLatin1String("masked");
-            if (!remaskOk || getUnitFileState(name, userService) != expectedMaskState) {
+        // If another mask surfaced or the enable failed, restore the original scope.
+        if (wasMasked && (!canEnable || !isEnabled(name, userService))) {
+            if (!changeMask("mask") || getUnitFileState(name, userService) != initialMaskState) {
                 unrestoredMaskChange = true;
                 qWarning().noquote() << "Could not restore masked state for" << name
                                      << "after a failed enable attempt -- it may now be unmasked"

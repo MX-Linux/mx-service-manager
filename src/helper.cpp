@@ -107,7 +107,7 @@ void printError(const QString &message)
     qsizetype unitIndex;
     if (args.size() == 2 && actions.contains(args[0])) {
         unitIndex = 1;
-    } else if (args.size() == 3 && args[0] == "mask" && args[1] == "--runtime") {
+    } else if (args.size() == 3 && (args[0] == "mask" || args[0] == "unmask") && args[1] == "--runtime") {
         unitIndex = 2;
     } else if (args.size() == 5 && args.mid(0, 4) == QStringList{"show", "-p", "Description", "--value"}) {
         unitIndex = 4;
