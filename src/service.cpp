@@ -142,9 +142,24 @@ bool Service::isMasked() const
     return state == "masked" || state == "masked-runtime";
 }
 
-bool Service::isRunningSubState(const QString &subState)
+Service::RunState Service::systemdRunState(const QString &activeState, const QString &subState)
 {
-    return subState == "running";
+    // A oneshot service with RemainAfterExit=yes stays active after its process exits.
+    // A service waiting to auto-restart can also be stopped.
+    if (activeState == "active" || activeState == "activating" || activeState == "reloading"
+        || activeState == "refreshing") {
+        return subState == "running" ? RunState::Running : RunState::Active;
+    }
+    if (activeState == "inactive" || activeState == "failed") {
+        return RunState::Stopped;
+    }
+    return RunState::Unknown;
+}
+
+bool Service::canStop() const
+{
+    const auto state = runState.load();
+    return state == RunState::Active || state == RunState::Running;
 }
 
 bool Service::isRunning() const
@@ -254,14 +269,21 @@ bool Service::start()
     if (initSystem == QLatin1String("systemd")) {
         Cmd cmd;
         if (userService ? cmd.run({"systemctl", "--user", "start", "--", name}) : Cmd().runAsRoot({"systemctl", "start", name})) {
-            QStringList query {"systemctl", "show", "-p", "SubState", "--value", "--", name};
+            QStringList query {"systemctl", "show", "-p", "ActiveState,SubState", "--", name};
             if (userService) {
                 query.insert(1, "--user");
             }
-            const QString subState = cmd.getOut(query, true).trimmed();
-            if (!subState.isEmpty()) {
-                setRunning(isRunningSubState(subState));
+            QString activeState;
+            QString subState;
+            const auto properties = cmd.getOut(query, true).split('\n');
+            for (const auto &property : properties) {
+                if (property.startsWith("ActiveState=")) {
+                    activeState = property.section('=', 1);
+                } else if (property.startsWith("SubState=")) {
+                    subState = property.section('=', 1);
+                }
             }
+            runState = systemdRunState(activeState, subState);
             return true;
         }
     } else {

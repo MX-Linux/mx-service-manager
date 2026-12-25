@@ -31,7 +31,7 @@ class Service
     Q_DISABLE_COPY(Service)
 
 public:
-    enum class RunState { Unknown, Stopped, Running };
+    enum class RunState { Unknown, Stopped, Active, Running };
 
     Service() = default;
     explicit Service(QString name, RunState state = RunState::Stopped, bool enabled = false, bool isUserService = false);
@@ -39,9 +39,10 @@ public:
     [[nodiscard]] QString getInfo() const;
     [[nodiscard]] QString getName() const;
     [[nodiscard]] bool isEnabled() const noexcept;
+    [[nodiscard]] bool canStop() const;
     [[nodiscard]] bool isRunning() const;
     [[nodiscard]] bool hasKnownRunState() const;
-    [[nodiscard]] static bool isRunningSubState(const QString &subState);
+    [[nodiscard]] static RunState systemdRunState(const QString &activeState, const QString &subState);
     [[nodiscard]] bool isMasked() const;
     [[nodiscard]] bool isUserService() const noexcept;
     // True after enable() failed to restore a mask state it changed along the way (e.g. the

@@ -218,10 +218,10 @@ void MainWindow::onSelectionChanged(QListWidgetItem *current, QListWidgetItem *p
     if (!service->hasKnownRunState()) {
         ui->pushStartStop->setText(tr("Status unknown"));
         ui->pushStartStop->setIcon({});
-    } else if (running) {
+    } else if (service->canStop()) {
         ui->pushStartStop->setText(tr("&Stop"));
         ui->pushStartStop->setIcon(QIcon::fromTheme("stop"));
-        current->setForeground(runningColor);
+        current->setForeground(running ? runningColor : defaultForeground);
     } else {
         ui->pushStartStop->setIcon(QIcon::fromTheme("start"));
         ui->pushStartStop->setText(tr("S&tart"));
@@ -566,6 +566,7 @@ void MainWindow::processSystemdActiveInactiveServices(QList<QSharedPointer<Servi
 
     const QLatin1String unitKey("unit");
     const QLatin1String loadKey("load");
+    const QLatin1String activeKey("active");
     const QLatin1String subKey("sub");
     const QLatin1String notFoundValue("not-found");
 
@@ -583,10 +584,9 @@ void MainWindow::processSystemdActiveInactiveServices(QList<QSharedPointer<Servi
 
         names.insert(name);
 
-        const bool isRunning = Service::isRunningSubState(obj.value(subKey).toString());
+        const auto state = Service::systemdRunState(obj.value(activeKey).toString(), obj.value(subKey).toString());
         const bool isEnabled = enabledServices.contains(name);
 
-        const auto state = isRunning ? Service::RunState::Running : Service::RunState::Stopped;
         services.append(QSharedPointer<Service>::create(name, state, isEnabled, isUserService));
     }
 }
@@ -822,7 +822,7 @@ void MainWindow::pushStartStop_clicked()
         updateServiceControls();
     });
     auto service = currentItem->text();
-    if (ui->pushStartStop->text() == tr("S&tart")) {
+    if (!ptrService->canStop()) {
         if (!ptrService->start()) {
             QMessageBox::warning(this, tr("Error"),
                                  ptrService->isMasked()
