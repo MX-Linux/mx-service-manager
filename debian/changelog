@@ -1,3 +1,10 @@
+mx-service-manager (26.12.01) mx; urgency=medium
+
+  * Ask for administrator access only once at startup when the AppImage
+    uses pkexec to view and manage services.
+
+ -- Adrian <adrian@mxlinux.org>  Fri, 25 Dec 2026 22:03:57 -0500
+
 mx-service-manager (26.12) mx; urgency=medium
 
   * Offer Stop for services that remain active after finishing their work
