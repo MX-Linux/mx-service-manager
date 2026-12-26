@@ -1,5 +1,8 @@
 #define QT_USE_QSTRINGBUILDER
 #include "cmd.h"
+#ifdef APPIMAGE_BUILD
+#include "helpersession.h"
+#endif
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -28,6 +31,11 @@ QString Cmd::getOut(const QStringList &command, bool quiet, bool waitForFinish)
 QString Cmd::getOutAsRoot(const QStringList &helperArgs, bool quiet, bool waitForFinish)
 {
     runAsRoot(helperArgs, quiet, waitForFinish);
+#ifdef APPIMAGE_BUILD
+    if (HelperSession::instance()) {
+        return QString::fromUtf8(sessionOutput);
+    }
+#endif
     return readAll();
 }
 
@@ -66,6 +74,19 @@ bool Cmd::run(const QStringList &command, bool quiet, bool waitForFinish)
 
 bool Cmd::runAsRoot(const QStringList &helperArgs, bool quiet, bool waitForFinish)
 {
+#ifdef APPIMAGE_BUILD
+    if (auto *session = HelperSession::instance()) {
+        const auto reply = session->request(helperArgs, waitForFinish);
+        sessionOutput = reply.output;
+        sessionErrors = reply.errors;
+        sessionUnavailable = reply.code < 0;
+        if (sessionUnavailable) {
+            qWarning("Administrator session unavailable. Restart MX Service Manager.");
+        }
+        emit done();
+        return reply.code == 0;
+    }
+#endif
     QStringList command {helper};
     if (getuid() != 0) {
 #ifdef APPIMAGE_BUILD
@@ -82,8 +103,23 @@ bool Cmd::runAsRoot(const QStringList &helperArgs, bool quiet, bool waitForFinis
     return ok;
 }
 
+QByteArray Cmd::rootErrors()
+{
+#ifdef APPIMAGE_BUILD
+    if (HelperSession::instance()) {
+        return sessionErrors;
+    }
+#endif
+    return readAllStandardError();
+}
+
 bool Cmd::elevationUnavailable() const
 {
+#ifdef APPIMAGE_BUILD
+    if (HelperSession::instance()) {
+        return sessionUnavailable;
+    }
+#endif
     return program() == elevate && state() == QProcess::NotRunning && error() != QProcess::FailedToStart
            && exitStatus() == QProcess::NormalExit
            && (exitCode() == EXIT_CODE_PERMISSION_DENIED || exitCode() == EXIT_CODE_COMMAND_NOT_FOUND);

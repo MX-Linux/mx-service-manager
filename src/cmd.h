@@ -15,12 +15,18 @@ public:
                                        bool waitForFinish = false);
     [[nodiscard]] bool elevationUnavailable() const;
     bool run(const QStringList &command, bool quiet = false, bool waitForFinish = false);
+    [[nodiscard]] QByteArray rootErrors();
     bool runAsRoot(const QStringList &helperArgs, bool quiet = false, bool waitForFinish = false);
 
 signals:
     void done();
 
 private:
+#ifdef APPIMAGE_BUILD
+    QByteArray sessionOutput;
+    QByteArray sessionErrors;
+    bool sessionUnavailable = false;
+#endif
     QString elevate;
     QString helper;
     static constexpr int EXIT_CODE_COMMAND_NOT_FOUND = 127;

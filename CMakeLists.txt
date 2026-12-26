@@ -224,6 +224,13 @@ if(BUILD_TESTS)
         set_tests_properties(cli${option} PROPERTIES TIMEOUT 10)
     endforeach()
     add_test(NAME helper_smoke COMMAND helper true)
+    if(APPIMAGE_BUILD)
+        add_executable(test_session tests/helpersession.cpp src/helpersession.cpp)
+        target_include_directories(test_session PRIVATE src)
+        target_link_libraries(test_session PRIVATE Qt6::Core Qt6::Concurrent)
+        add_test(NAME helper_session COMMAND test_session $<TARGET_FILE:helper>)
+        set_tests_properties(helper_session PROPERTIES TIMEOUT 15)
+    endif()
 endif()
 
 # Handle translations
@@ -243,6 +250,10 @@ set_target_properties(mx-service-manager PROPERTIES
 add_executable(helper
     src/helper.cpp
 )
+if(APPIMAGE_BUILD)
+    target_compile_definitions(helper PRIVATE APPIMAGE_BUILD)
+    target_sources(mx-service-manager PRIVATE src/helpersession.cpp)
+endif()
 
 target_link_libraries(helper
     Qt6::Core

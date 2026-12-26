@@ -509,7 +509,7 @@ void MainWindow::processNonSystemdServices(QList<QSharedPointer<Service>> &servi
     static const QRegularExpression record(QStringLiteral(R"(^\s*\[ ([+?-]) \]\s+([^\s]+)\s*$)"));
     Cmd cmd;
     const QString output = cmd.getOutAsRoot({"service", "--status-all"}, true);
-    const QString errors = QString::fromUtf8(cmd.readAllStandardError());
+    const QString errors = QString::fromUtf8(cmd.rootErrors());
     const QString records = output + QLatin1Char('\n') + errors;
     const auto lines = records.split('\n', Qt::SkipEmptyParts);
     for (const QString &line : lines) {

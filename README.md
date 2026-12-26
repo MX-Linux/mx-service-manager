@@ -119,7 +119,9 @@ See [LICENSE](LICENSE) for the full license text.
 
 ## AppImage
 
-Download the x86-64 AppImage from a GitHub release’s **Assets**, make it executable with `chmod +x`, and launch it as your desktop user. The image includes the service-management helper and operates on the host’s systemd or SysV services. Administrative actions reopen the AppImage with the host’s elevation tool and require working FUSE. Run it from a location that the administrator can access.
+Download the x86-64 AppImage from a GitHub release’s **Assets**, make it executable with `chmod +x`, and launch it as your desktop user. The image includes the service-management helper and operates on the host’s systemd or SysV services. Run it from a location that the administrator can access. Working FUSE is required.
+
+With `pkexec`, the AppImage requests administrator access once at startup. The GUI runs as your desktop user and keeps a privileged helper open for service details and changes until you close the application. If the helper disconnects, restart the application to authenticate again. Systems using the `gksu` fallback may still prompt for each operation.
 
 To build locally on Debian 13 (trixie), install the build dependencies and run the packaging script:
 

@@ -23,6 +23,8 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStringList>
@@ -36,7 +38,6 @@ namespace
 
 struct ProcessResult
 {
-    bool started = false;
     int exitCode = 1;
     QProcess::ExitStatus exitStatus = QProcess::NormalExit;
     QByteArray standardOutput;
@@ -51,9 +52,12 @@ void writeAndFlush(FILE *stream, const QByteArray &data)
     }
 }
 
-void printError(const QString &message)
+ProcessResult failure(int code, const QString &message)
 {
-    writeAndFlush(stderr, message.toUtf8() + '\n');
+    ProcessResult result;
+    result.exitCode = code;
+    result.standardError = message.toUtf8() + '\n';
+    return result;
 }
 
 [[nodiscard]] const QHash<QString, QStringList> &allowedCommands()
@@ -146,7 +150,6 @@ void printError(const QString &message)
 
     constexpr int kTimeoutMs = 120000;
 
-    result.started = true;
     process.closeWriteChannel();
     if (!process.waitForFinished(kTimeoutMs)) {
         process.kill();
@@ -166,46 +169,71 @@ void printError(const QString &message)
     return result;
 }
 
-[[nodiscard]] int relayResult(const ProcessResult &result)
+[[nodiscard]] ProcessResult execute(QStringList arguments)
 {
-    writeAndFlush(stdout, result.standardOutput);
-    writeAndFlush(stderr, result.standardError);
-    if (!result.started) {
-        return result.exitCode;
+    if (arguments.isEmpty()) {
+        return failure(1, QStringLiteral("Missing command"));
     }
-    return result.exitStatus == QProcess::NormalExit ? result.exitCode : 1;
+    const QString command = arguments.takeFirst();
+    const auto it = allowedCommands().constFind(command);
+    if (it == allowedCommands().constEnd()) {
+        return failure(127, QStringLiteral("Command not allowed: %1").arg(command));
+    }
+    if (!validateArguments(command, arguments)) {
+        return failure(1, QStringLiteral("Invalid arguments for %1").arg(command));
+    }
+    const QString binary = resolveBinary(it.value());
+    if (binary.isEmpty()) {
+        return failure(127, QStringLiteral("Command not available: %1").arg(command));
+    }
+    return runProcess(binary, arguments);
 }
+
+#ifdef APPIMAGE_BUILD
+// One bounded JSON array per line. Lengths keep arbitrary command output out of the protocol.
+int serve()
+{
+    char line[8192];
+    while (std::fgets(line, sizeof(line), stdin)) {
+        const QByteArray request(line);
+        if (!request.endsWith('\n')) {
+            return 1;
+        }
+        const auto array = QJsonDocument::fromJson(request).array();
+        QStringList arguments;
+        for (const auto &value : array) {
+            if (!value.isString() || value.toString().contains(QChar::Null)) {
+                return 1;
+            }
+            arguments.append(value.toString());
+        }
+        const auto result = execute(arguments);
+        const int code = result.exitStatus == QProcess::NormalExit ? result.exitCode : 1;
+        std::printf("%d %lld %lld\n", code, static_cast<long long>(result.standardOutput.size()),
+                    static_cast<long long>(result.standardError.size()));
+        writeAndFlush(stdout, result.standardOutput);
+        writeAndFlush(stdout, result.standardError);
+        if (std::fflush(stdout) != 0 || std::ferror(stdout)) {
+            return 1;
+        }
+    }
+    return std::feof(stdin) ? 0 : 1;
+}
+#endif
 
 } // namespace
 
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    QStringList arguments = app.arguments().mid(1);
-
-    if (arguments.isEmpty()) {
-        printError(QStringLiteral("Missing command"));
-        return 1;
+    const QStringList arguments = app.arguments().mid(1);
+#ifdef APPIMAGE_BUILD
+    if (arguments == QStringList{"--session"}) {
+        return serve();
     }
-
-    const QString command = arguments.takeFirst();
-
-    const auto it = allowedCommands().constFind(command);
-    if (it == allowedCommands().constEnd()) {
-        printError(QStringLiteral("Command not allowed: %1").arg(command));
-        return 127;
-    }
-
-    if (!validateArguments(command, arguments)) {
-        printError(QStringLiteral("Invalid arguments for %1").arg(command));
-        return 1;
-    }
-
-    const QString binary = resolveBinary(it.value());
-    if (binary.isEmpty()) {
-        printError(QStringLiteral("Command not available: %1").arg(command));
-        return 127;
-    }
-
-    return relayResult(runProcess(binary, arguments));
+#endif
+    const auto result = execute(arguments);
+    writeAndFlush(stdout, result.standardOutput);
+    writeAndFlush(stderr, result.standardError);
+    return result.exitStatus == QProcess::NormalExit ? result.exitCode : 1;
 }

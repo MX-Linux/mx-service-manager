@@ -33,10 +33,14 @@
 #include <QTranslator>
 
 #include "cmd.h"
+#ifdef APPIMAGE_BUILD
+#include "helpersession.h"
+#endif
 #include "common.h"
 #include "mainwindow.h"
 
 #include <unistd.h>
+#include <optional>
 
 #ifndef VERSION
     #define VERSION "?.?.?.?"
@@ -116,6 +120,12 @@ int main(int argc, char *argv[])
             exit(EXIT_FAILURE);
         }
     }
+#ifdef APPIMAGE_BUILD
+    std::optional<HelperSession> session;
+    if (getuid() != 0 && QFile::exists("/usr/bin/pkexec")) {
+        session.emplace("/usr/bin/pkexec", QStringList{qEnvironmentVariable("APPIMAGE"), "--run-helper", "--session"});
+    }
+#endif
     if (!Cmd().runAsRoot({"true"}, true)) {
         QMessageBox::critical(nullptr, Cmd::tr("Administrator Access Required"),
                               Cmd::tr("This operation requires administrator privileges. Please restart the application "
